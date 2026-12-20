@@ -1,0 +1,100 @@
+{
+  "data_note": "Deterministic synthetic Sentinel-2, rainfall, soil, and crop-yield dataset modeled on Indian agro-climatic zones. Use src/connectors/sentinel2_gee_template.py for live satellite ingestion.",
+  "split": {
+    "train_years": [
+      2021,
+      2022,
+      2023,
+      2024
+    ],
+    "test_year": 2025,
+    "train_rows": 96,
+    "test_rows": 24
+  },
+  "models": {
+    "ridge_baseline": {
+      "mae": 0.1354,
+      "rmse": 0.171,
+      "r2": -0.3656
+    },
+    "gradient_boosted_trees": {
+      "mae": 0.0562,
+      "rmse": 0.0791,
+      "r2": 0.7073
+    }
+  },
+  "summary": {
+    "n_districts": 24,
+    "high_drought_count": 1,
+    "high_flood_count": 7,
+    "avg_yield_ratio": 0.735,
+    "gbrt_r2": 0.7073,
+    "gbrt_rmse": 0.0791
+  },
+  "top_drought_districts_2025": [
+    {
+      "district": "Jaipur",
+      "state": "Rajasthan",
+      "score": 54.7,
+      "tier": "High"
+    },
+    {
+      "district": "Tiruchirappalli",
+      "state": "Tamil Nadu",
+      "score": 37.5,
+      "tier": "Moderate"
+    },
+    {
+      "district": "Madurai",
+      "state": "Tamil Nadu",
+      "score": 36.8,
+      "tier": "Moderate"
+    },
+    {
+      "district": "Coimbatore",
+      "state": "Tamil Nadu",
+      "score": 20.4,
+      "tier": "Low"
+    },
+    {
+      "district": "Guntur",
+      "state": "Andhra Pradesh",
+      "score": 20.1,
+      "tier": "Low"
+    }
+  ],
+  "top_flood_districts_2025": [
+    {
+      "district": "Kamrup",
+      "state": "Assam",
+      "score": 90.5,
+      "tier": "Severe"
+    },
+    {
+      "district": "Kolhapur",
+      "state": "Maharashtra",
+      "score": 75.2,
+      "tier": "Severe"
+    },
+    {
+      "district": "Belagavi",
+      "state": "Karnataka",
+      "score": 74.4,
+      "tier": "Severe"
+    },
+    {
+      "district": "East Godavari",
+      "state": "Andhra Pradesh",
+      "score": 72.2,
+      "tier": "Severe"
+    },
+    {
+      "district": "Thanjavur",
+      "state": "Tamil Nadu",
+      "score": 71.8,
+      "tier": "Severe"
+    }
+  ],
+  "dashboard_path": "dashboard/index.html",
+  "runtime_seconds": 1.36
+}

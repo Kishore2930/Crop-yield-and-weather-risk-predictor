@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>AgriClimate India — Crop Yield & Weather-Risk Dashboard</title>
+<style>
+  :root {
+    --bg:#0b1220; --panel:#121b2e; --panel2:#17223a; --line:#243352;
+    --text:#eaf1ff; --muted:#95a6c7; --accent:#2dd4bf;
+    --low:#22c55e; --mod:#f59e0b; --high:#f97316; --sev:#ef4444; --blue:#38bdf8;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif; padding:20px; }
+  .wrap { max-width:1280px; margin:0 auto; }
+  header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px; }
+  h1 { font-size:22px; letter-spacing:-0.02em; }
+  .subtitle { color:var(--muted); font-size:12.5px; margin-top:2px; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:12px; margin-bottom:16px; }
+  .kpi { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .kpi .lbl { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:0.06em; }
+  .kpi .val { font-size:24px; font-weight:700; margin-top:4px; color:var(--accent); }
+  .controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:14px; }
+  button.tab { background:var(--panel); color:var(--muted); border:1px solid var(--line); border-radius:8px; padding:7px 14px; cursor:pointer; font-weight:600; font-size:12.5px; }
+  button.tab.active { background:#0f766e; color:#fff; border-color:#14b8a6; }
+  select { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font-size:12.5px; }
+  .main { display:grid; grid-template-columns:1.1fr 0.9fr; gap:16px; }
+  @media (max-width:960px) { .main { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px; }
+  .map-box { background:#0d1526; border:1px solid var(--line); border-radius:10px; position:relative; overflow:hidden; }
+  svg#india-map { width:100%; height:auto; display:block; }
+  .marker { cursor:pointer; transition:r .15s ease, opacity .15s ease; }
+  .marker:hover { stroke:#fff; stroke-width:2.5; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; margin-top:10px; font-size:12px; color:var(--muted); }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+  .detail-head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:12px; }
+  .pill { display:inline-block; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; text-transform:uppercase; }
+  .pill-Low { background:#113022; color:#4ade80; }
+  .pill-Moderate { background:#33270d; color:#fbbf24; }
+  .pill-High { background:#3a1f0e; color:#fb923c; }
+  .pill-Severe { background:#3a1216; color:#f87171; }
+  .mini-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-bottom:12px; }
+  .mini { background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:10px; }
+  .mini .k { color:var(--muted); font-size:11px; }
+  .mini .v { font-size:18px; font-weight:700; margin-top:2px; }
+  .advisory { background:#0f1d35; border-left:3px solid var(--accent); padding:10px 12px; border-radius:6px; font-size:12.5px; color:#d8e6ff; margin-top:10px; }
+  .chart-title { font-size:12px; color:var(--muted); margin:12px 0 6px; font-weight:600; text-transform:uppercase; letter-spacing:0.05em; }
+  .soil-row { display:flex; justify-content:space-between; font-size:12.5px; padding:6px 0; border-bottom:1px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>AgriClimate India</h1>
+      <div class="subtitle">Sentinel-2 Vegetation Indices · Rainfall Anomalies · Soil Health · 2025 Yield &amp; Weather-Risk Map (Simulated Demo Dataset)</div>
+    </div>
+    <div style="font-size:12px;color:var(--muted);" id="model-badge"></div>
+  </header>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="controls">
+    <button class="tab active" data-mode="drought" onclick="setMode('drought', this)">Drought Risk</button>
+    <button class="tab" data-mode="flood" onclick="setMode('flood', this)">Flood Risk</button>
+    <button class="tab" data-mode="yield" onclick="setMode('yield', this)">Yield Anomaly</button>
+    <select id="state-filter" onchange="renderMap()">
+      <option value="ALL">All States</option>
+    </select>
+  </div>
+
+  <div class="main">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <strong id="map-heading">2025 District Drought Risk Map</strong>
+        <span style="font-size:11.5px;color:var(--muted);">Click any district marker</span>
+      </div>
+      <div class="map-box">
+        <svg id="india-map" viewBox="0 0 560 620" xmlns="http://www.w3.org/2000/svg">
+          <!-- Simplified stylized India geographic outline (lon 68..97, lat 7..36) -->
+          <path d="M 190 42 L 245 38 L 285 75 L 265 110 L 300 135 L 348 165 L 385 190 L 420 185 L 455 155 L 498 165 L 515 205 L 478 245 L 442 265 L 415 245 L 395 275 L 360 305 L 325 335 L 292 382 L 258 430 L 236 490 L 214 555 L 188 575 L 166 530 L 146 470 L 130 405 L 122 335 L 106 290 L 72 268 L 80 228 L 116 205 L 128 158 L 154 125 L 168 85 Z"
+                fill="#142038" stroke="#31466e" stroke-width="2" />
+          <g id="grid-lines" opacity="0.22"></g>
+          <g id="district-markers"></g>
+        </svg>
+      </div>
+      <div class="legend" id="legend"></div>
+    </div>
+
+    <div class="card" id="inspector">
+      <div class="detail-head">
+        <div>
+          <h2 id="d-name" style="font-size:20px;">Select a district</h2>
+          <div id="d-meta" class="subtitle"></div>
+        </div>
+        <span id="d-badge" class="pill pill-Low">—</span>
+      </div>
+
+      <div class="mini-grid" id="d-metrics"></div>
+
+      <div class="chart-title">Sentinel-2 NDVI &amp; Monthly Rainfall (2025)</div>
+      <svg id="ts-chart" viewBox="0 0 460 170" style="width:100%;height:auto;background:#0d1526;border:1px solid var(--line);border-radius:8px;"></svg>
+
+      <div class="chart-title">Soil Profile</div>
+      <div id="d-soil"></div>
+
+      <div class="advisory" id="d-advisory"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const DISTRICTS = [{"district": "Jaipur", "state": "Rajasthan", "lat": 26.91, "lon": 75.79, "crop": "Wheat", "base_yield_t_ha": 3.3, "actual_yield_t_ha": 1.58, "predicted_yield_t_ha": 1.62, "predicted_yield_ratio": 0.49, "total_rainfall_mm": 300.4, "rainfall_anomaly_pct": -46.35, "max_monthly_rain_mm": 77.4, "dry_spell_days": 77, "drought_risk_score": 54.7, "drought_tier": "High", "flood_risk_score": 0.0, "flood_tier": "Low", "soil_type": "Desert Sandy", "soil_health_index": 53.3, "soil_ph": 7.9, "organic_carbon_pct": 0.36, "nitrogen_kg_ha": 175.0, "mean_soil_moisture_pct": 27.42, "advisory": "Deploy micro-irrigation, mulching, and drought-tolerant seed varieties; prioritize PMFBY claim readiness.", "monthly_ndvi": [0.367, 0.308, 0.27, 0.325, 0.428, 0.587, 0.681, 0.666, 0.621, 0.429, 0.341, 0.337], "monthly_rain": [6.4, 6.3, 9.0, 9.8, 18.2, 31.5, 77.4, 64.3, 35.5, 22.9, 13.3, 5.7]}, {"district": "Tiruchirappalli", "state": "Tamil Nadu", "lat": 10.79, "lon": 78.7, "crop": "Sugarcane", "base_yield_t_ha": 78.0, "actual_yield_t_ha": 37.44, "predicted_yield_t_ha": 38.25, "predicted_yield_ratio": 0.4904, "total_rainfall_mm": 482.0, "rainfall_anomaly_pct": -40.49, "max_monthly_rain_mm": 127.3, "dry_spell_days": 53, "drought_risk_score": 37.5, "drought_tier": "Moderate", "flood_risk_score": 2.4, "flood_tier": "Low", "soil_type": "Clay Loam", "soil_health_index": 77.6, "soil_ph": 7.2, "organic_carbon_pct": 0.61, "nitrogen_kg_ha": 240.0, "mean_soil_moisture_pct": 31.1, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.335, 0.303, 0.303, 0.327, 0.295, 0.293, 0.458, 0.598, 0.684, 0.729, 0.625, 0.476], "monthly_rain": [16.6, 11.8, 8.2, 16.1, 19.0, 19.6, 23.3, 49.7, 60.1, 93.6, 127.3, 36.7]}, {"district": "Madurai", "state": "Tamil Nadu", "lat": 9.92, "lon": 78.12, "crop": "Rice", "base_yield_t_ha": 3.9, "actual_yield_t_ha": 1.87, "predicted_yield_t_ha": 1.94, "predicted_yield_ratio": 0.4982, "total_rainfall_mm": 450.5, "rainfall_anomaly_pct": -45.06, "max_monthly_rain_mm": 119.1, "dry_spell_days": 40, "drought_risk_score": 36.8, "drought_tier": "Moderate", "flood_risk_score": 1.3, "flood_tier": "Low", "soil_type": "Black Cotton", "soil_health_index": 68.9, "soil_ph": 7.4, "organic_carbon_pct": 0.52, "nitrogen_kg_ha": 210.0, "mean_soil_moisture_pct": 29.69, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.302, 0.341, 0.26, 0.307, 0.297, 0.358, 0.494, 0.594, 0.686, 0.754, 0.696, 0.442], "monthly_rain": [13.7, 10.0, 7.3, 23.2, 25.7, 26.3, 19.9, 37.0, 29.3, 119.1, 103.0, 36.0]}, {"district": "Coimbatore", "state": "Tamil Nadu", "lat": 11.01, "lon": 76.95, "crop": "Cotton", "base_yield_t_ha": 2.1, "actual_yield_t_ha": 1.34, "predicted_yield_t_ha": 1.33, "predicted_yield_ratio": 0.6348, "total_rainfall_mm": 511.7, "rainfall_anomaly_pct": -25.84, "max_monthly_rain_mm": 116.6, "dry_spell_days": 36, "drought_risk_score": 20.4, "drought_tier": "Low", "flood_risk_score": 5.8, "flood_tier": "Low", "soil_type": "Red Loam", "soil_health_index": 74.9, "soil_ph": 7.1, "organic_carbon_pct": 0.56, "nitrogen_kg_ha": 220.0, "mean_soil_moisture_pct": 34.45, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.314, 0.296, 0.315, 0.357, 0.325, 0.354, 0.408, 0.58, 0.728, 0.763, 0.638, 0.554], "monthly_rain": [11.6, 9.1, 7.4, 22.9, 22.7, 29.9, 39.3, 50.3, 38.8, 116.6, 100.8, 62.3]}, {"district": "Guntur", "state": "Andhra Pradesh", "lat": 16.3, "lon": 80.44, "crop": "Cotton", "base_yield_t_ha": 2.3, "actual_yield_t_ha": 1.63, "predicted_yield_t_ha": 1.58, "predicted_yield_ratio": 0.6884, "total_rainfall_mm": 742.4, "rainfall_anomaly_pct": -18.42, "max_monthly_rain_mm": 178.0, "dry_spell_days": 43, "drought_risk_score": 20.1, "drought_tier": "Low", "flood_risk_score": 6.1, "flood_tier": "Low", "soil_type": "Black Cotton", "soil_health_index": 67.5, "soil_ph": 7.6, "organic_carbon_pct": 0.53, "nitrogen_kg_ha": 215.0, "mean_soil_moisture_pct": 33.07, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.317, 0.328, 0.264, 0.325, 0.434, 0.632, 0.722, 0.778, 0.572, 0.493, 0.317, 0.345], "monthly_rain": [17.7, 14.5, 17.5, 28.9, 55.7, 102.9, 144.4, 178.0, 89.6, 56.6, 24.2, 12.4]}, {"district": "Mysuru", "state": "Karnataka", "lat": 12.29, "lon": 76.64, "crop": "Maize", "base_yield_t_ha": 4.7, "actual_yield_t_ha": 4.06, "predicted_yield_t_ha": 4.07, "predicted_yield_ratio": 0.867, "total_rainfall_mm": 733.4, "rainfall_anomaly_pct": -7.17, "max_monthly_rain_mm": 184.9, "dry_spell_days": 59, "drought_risk_score": 18.0, "drought_tier": "Low", "flood_risk_score": 13.1, "flood_tier": "Low", "soil_type": "Red Sandy", "soil_health_index": 79.5, "soil_ph": 6.6, "organic_carbon_pct": 0.62, "nitrogen_kg_ha": 230.0, "mean_soil_moisture_pct": 38.65, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.305, 0.334, 0.371, 0.294, 0.503, 0.655, 0.725, 0.771, 0.691, 0.49, 0.339, 0.331], "monthly_rain": [18.4, 12.5, 21.2, 23.1, 39.2, 107.6, 145.1, 184.9, 89.4, 58.8, 18.8, 14.3]}, {"district": "Nagpur", "state": "Maharashtra", "lat": 21.14, "lon": 79.08, "crop": "Cotton", "base_yield_t_ha": 1.8, "actual_yield_t_ha": 1.2, "predicted_yield_t_ha": 1.29, "predicted_yield_ratio": 0.7173, "total_rainfall_mm": 789.1, "rainfall_anomaly_pct": -24.85, "max_monthly_rain_mm": 152.4, "dry_spell_days": 25, "drought_risk_score": 15.4, "drought_tier": "Low", "flood_risk_score": 6.6, "flood_tier": "Low", "soil_type": "Deep Black", "soil_health_index": 64.1, "soil_ph": 7.6, "organic_carbon_pct": 0.49, "nitrogen_kg_ha": 195.0, "mean_soil_moisture_pct": 34.57, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.317, 0.349, 0.274, 0.311, 0.424, 0.669, 0.696, 0.714, 0.692, 0.483, 0.348, 0.381], "monthly_rain": [11.3, 14.8, 25.9, 33.1, 58.4, 140.7, 152.4, 140.7, 117.7, 56.1, 21.8, 16.3]}, {"district": "Patiala", "state": "Punjab", "lat": 30.34, "lon": 76.39, "crop": "Rice", "base_yield_t_ha": 4.9, "actual_yield_t_ha": 4.27, "predicted_yield_t_ha": 4.36, "predicted_yield_ratio": 0.8907, "total_rainfall_mm": 822.4, "rainfall_anomaly_pct": 11.14, "max_monthly_rain_mm": 155.9, "dry_spell_days": 48, "drought_risk_score": 9.2, "drought_tier": "Low", "flood_risk_score": 20.4, "flood_tier": "Low", "soil_type": "Alluvial Loam", "soil_health_index": 83.2, "soil_ph": 7.2, "organic_carbon_pct": 0.66, "nitrogen_kg_ha": 280.0, "mean_soil_moisture_pct": 40.79, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.346, 0.302, 0.321, 0.345, 0.532, 0.622, 0.746, 0.768, 0.657, 0.501, 0.355, 0.356], "monthly_rain": [13.0, 19.4, 18.5, 44.7, 74.4, 133.1, 155.9, 122.4, 117.6, 84.3, 22.9, 16.1]}, {"district": "Indore", "state": "Madhya Pradesh", "lat": 22.72, "lon": 75.86, "crop": "Soybean", "base_yield_t_ha": 1.9, "actual_yield_t_ha": 1.58, "predicted_yield_t_ha": 1.5, "predicted_yield_ratio": 0.7882, "total_rainfall_mm": 859.7, "rainfall_anomaly_pct": -8.54, "max_monthly_rain_mm": 202.0, "dry_spell_days": 30, "drought_risk_score": 7.3, "drought_tier": "Low", "flood_risk_score": 14.0, "flood_tier": "Low", "soil_type": "Medium Black", "soil_health_index": 71.1, "soil_ph": 7.4, "organic_carbon_pct": 0.57, "nitrogen_kg_ha": 210.0, "mean_soil_moisture_pct": 38.21, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.362, 0.316, 0.335, 0.326, 0.517, 0.656, 0.808, 0.775, 0.641, 0.485, 0.418, 0.302], "monthly_rain": [20.0, 18.5, 20.9, 37.2, 41.6, 110.3, 202.0, 192.6, 118.6, 53.5, 31.6, 13.0]}, {"district": "Ludhiana", "state": "Punjab", "lat": 30.9, "lon": 75.85, "crop": "Wheat", "base_yield_t_ha": 5.1, "actual_yield_t_ha": 4.89, "predicted_yield_t_ha": 4.6, "predicted_yield_ratio": 0.9023, "total_rainfall_mm": 714.7, "rainfall_anomaly_pct": 5.1, "max_monthly_rain_mm": 145.7, "dry_spell_days": 36, "drought_risk_score": 4.4, "drought_tier": "Low", "flood_risk_score": 14.8, "flood_tier": "Low", "soil_type": "Alluvial", "soil_health_index": 83.8, "soil_ph": 7.3, "organic_carbon_pct": 0.68, "nitrogen_kg_ha": 290.0, "mean_soil_moisture_pct": 39.35, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.303, 0.248, 0.374, 0.395, 0.531, 0.625, 0.8, 0.798, 0.728, 0.449, 0.331, 0.421], "monthly_rain": [15.9, 15.5, 18.8, 29.7, 58.7, 84.3, 141.1, 145.7, 96.4, 68.3, 26.4, 13.8]}, {"district": "Meerut", "state": "Uttar Pradesh", "lat": 28.98, "lon": 77.71, "crop": "Sugarcane", "base_yield_t_ha": 74.0, "actual_yield_t_ha": 66.87, "predicted_yield_t_ha": 59.2, "predicted_yield_ratio": 0.8, "total_rainfall_mm": 1048.4, "rainfall_anomaly_pct": 24.81, "max_monthly_rain_mm": 249.2, "dry_spell_days": 33, "drought_risk_score": 3.2, "drought_tier": "Low", "flood_risk_score": 39.8, "flood_tier": "Moderate", "soil_type": "Alluvial Loam", "soil_health_index": 83.2, "soil_ph": 7.2, "organic_carbon_pct": 0.67, "nitrogen_kg_ha": 275.0, "mean_soil_moisture_pct": 42.56, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.313, 0.313, 0.365, 0.354, 0.493, 0.709, 0.775, 0.776, 0.686, 0.51, 0.355, 0.358], "monthly_rain": [19.5, 24.6, 22.8, 27.9, 74.5, 162.8, 249.2, 197.5, 156.7, 67.8, 30.6, 14.5]}, {"district": "Mandya", "state": "Karnataka", "lat": 12.52, "lon": 76.89, "crop": "Sugarcane", "base_yield_t_ha": 82.0, "actual_yield_t_ha": 39.36, "predicted_yield_t_ha": 57.98, "predicted_yield_ratio": 0.7071, "total_rainfall_mm": 1249.7, "rainfall_anomaly_pct": 68.88, "max_monthly_rain_mm": 286.8, "dry_spell_days": 32, "drought_risk_score": 2.8, "drought_tier": "Low", "flood_risk_score": 70.5, "flood_tier": "Severe", "soil_type": "Red Loam", "soil_health_index": 85.8, "soil_ph": 6.7, "organic_carbon_pct": 0.69, "nitrogen_kg_ha": 255.0, "mean_soil_moisture_pct": 46.6, "advisory": "Clear field drainage channels, delay basal fertilizer application, and schedule waterlogging-tolerant cultivars.", "monthly_ndvi": [0.363, 0.27, 0.316, 0.283, 0.47, 0.745, 0.828, 0.806, 0.707, 0.545, 0.363, 0.37], "monthly_rain": [21.2, 20.7, 42.0, 39.0, 51.5, 207.1, 228.3, 286.8, 184.3, 106.6, 39.4, 22.7]}, {"district": "Pune", "state": "Maharashtra", "lat": 18.52, "lon": 73.85, "crop": "Sugarcane", "base_yield_t_ha": 72.0, "actual_yield_t_ha": 60.23, "predicted_yield_t_ha": 64.61, "predicted_yield_ratio": 0.8973, "total_rainfall_mm": 911.2, "rainfall_anomaly_pct": 19.89, "max_monthly_rain_mm": 217.8, "dry_spell_days": 30, "drought_risk_score": 2.0, "drought_tier": "Low", "flood_risk_score": 31.3, "flood_tier": "Moderate", "soil_type": "Black Loam", "soil_health_index": 75.2, "soil_ph": 7.3, "organic_carbon_pct": 0.6, "nitrogen_kg_ha": 230.0, "mean_soil_moisture_pct": 40.42, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.396, 0.335, 0.368, 0.35, 0.467, 0.696, 0.807, 0.833, 0.654, 0.566, 0.31, 0.336], "monthly_rain": [21.4, 18.8, 22.6, 41.8, 60.3, 124.5, 204.7, 217.8, 97.8, 52.8, 29.2, 19.6]}, {"district": "Nashik", "state": "Maharashtra", "lat": 19.99, "lon": 73.78, "crop": "Soybean", "base_yield_t_ha": 2.0, "actual_yield_t_ha": 1.57, "predicted_yield_t_ha": 1.43, "predicted_yield_ratio": 0.7159, "total_rainfall_mm": 1148.6, "rainfall_anomaly_pct": 30.52, "max_monthly_rain_mm": 295.6, "dry_spell_days": 30, "drought_risk_score": 2.0, "drought_tier": "Low", "flood_risk_score": 46.0, "flood_tier": "Moderate", "soil_type": "Medium Black", "soil_health_index": 74.2, "soil_ph": 7.2, "organic_carbon_pct": 0.58, "nitrogen_kg_ha": 215.0, "mean_soil_moisture_pct": 41.54, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.355, 0.365, 0.298, 0.321, 0.451, 0.638, 0.76, 0.812, 0.635, 0.559, 0.333, 0.341], "monthly_rain": [21.4, 18.8, 33.3, 60.6, 68.0, 105.6, 282.4, 295.6, 115.6, 95.8, 34.5, 17.0]}, {"district": "Varanasi", "state": "Uttar Pradesh", "lat": 25.32, "lon": 82.97, "crop": "Rice", "base_yield_t_ha": 3.6, "actual_yield_t_ha": 2.95, "predicted_yield_t_ha": 3.04, "predicted_yield_ratio": 0.8458, "total_rainfall_mm": 1074.0, "rainfall_anomaly_pct": 5.29, "max_monthly_rain_mm": 240.9, "dry_spell_days": 29, "drought_risk_score": 1.6, "drought_tier": "Low", "flood_risk_score": 26.2, "flood_tier": "Low", "soil_type": "Alluvial Silt", "soil_health_index": 77.9, "soil_ph": 7.1, "organic_carbon_pct": 0.59, "nitrogen_kg_ha": 240.0, "mean_soil_moisture_pct": 42.04, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.34, 0.371, 0.291, 0.307, 0.536, 0.7, 0.782, 0.804, 0.677, 0.514, 0.325, 0.341], "monthly_rain": [19.9, 19.3, 36.1, 38.5, 81.9, 191.8, 240.9, 174.8, 144.0, 72.4, 34.2, 20.2]}, {"district": "Erode", "state": "Tamil Nadu", "lat": 11.34, "lon": 77.72, "crop": "Maize", "base_yield_t_ha": 5.2, "actual_yield_t_ha": 4.04, "predicted_yield_t_ha": 4.29, "predicted_yield_ratio": 0.8252, "total_rainfall_mm": 781.1, "rainfall_anomaly_pct": 6.99, "max_monthly_rain_mm": 198.0, "dry_spell_days": 26, "drought_risk_score": 0.4, "drought_tier": "Low", "flood_risk_score": 17.5, "flood_tier": "Low", "soil_type": "Red Sandy Loam", "soil_health_index": 78.4, "soil_ph": 6.9, "organic_carbon_pct": 0.58, "nitrogen_kg_ha": 225.0, "mean_soil_moisture_pct": 37.8, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.27, 0.338, 0.279, 0.291, 0.307, 0.319, 0.52, 0.606, 0.728, 0.705, 0.735, 0.48], "monthly_rain": [21.4, 20.2, 16.8, 27.6, 52.1, 47.1, 60.6, 29.0, 95.2, 144.3, 198.0, 68.7]}, {"district": "Amritsar", "state": "Punjab", "lat": 31.63, "lon": 74.87, "crop": "Wheat", "base_yield_t_ha": 4.8, "actual_yield_t_ha": 3.4, "predicted_yield_t_ha": 3.56, "predicted_yield_ratio": 0.7414, "total_rainfall_mm": 956.4, "rainfall_anomaly_pct": 34.71, "max_monthly_rain_mm": 253.1, "dry_spell_days": 14, "drought_risk_score": 0.0, "drought_tier": "Low", "flood_risk_score": 46.7, "flood_tier": "Moderate", "soil_type": "Alluvial", "soil_health_index": 79.6, "soil_ph": 7.4, "organic_carbon_pct": 0.64, "nitrogen_kg_ha": 275.0, "mean_soil_moisture_pct": 42.62, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.326, 0.321, 0.344, 0.36, 0.57, 0.626, 0.744, 0.823, 0.685, 0.498, 0.347, 0.301], "monthly_rain": [26.6, 20.9, 33.1, 54.4, 82.5, 132.4, 155.9, 253.1, 112.3, 41.9, 25.8, 17.4]}, {"district": "Thanjavur", "state": "Tamil Nadu", "lat": 10.78, "lon": 79.13, "crop": "Rice", "base_yield_t_ha": 4.6, "actual_yield_t_ha": 2.21, "predicted_yield_t_ha": 2.93, "predicted_yield_ratio": 0.6371, "total_rainfall_mm": 1513.0, "rainfall_anomaly_pct": 54.38, "max_monthly_rain_mm": 333.6, "dry_spell_days": 0, "drought_risk_score": 0.0, "drought_tier": "Low", "flood_risk_score": 71.8, "flood_tier": "Severe", "soil_type": "Alluvial Clay", "soil_health_index": 89.1, "soil_ph": 6.8, "organic_carbon_pct": 0.72, "nitrogen_kg_ha": 265.0, "mean_soil_moisture_pct": 46.98, "advisory": "Clear field drainage channels, delay basal fertilizer application, and schedule waterlogging-tolerant cultivars.", "monthly_ndvi": [0.365, 0.35, 0.315, 0.314, 0.386, 0.32, 0.532, 0.685, 0.729, 0.837, 0.816, 0.638], "monthly_rain": [57.0, 34.1, 38.4, 73.5, 76.2, 87.8, 72.4, 137.8, 140.5, 275.4, 333.6, 186.2]}, {"district": "Lucknow", "state": "Uttar Pradesh", "lat": 26.85, "lon": 80.95, "crop": "Wheat", "base_yield_t_ha": 3.9, "actual_yield_t_ha": 3.22, "predicted_yield_t_ha": 3.48, "predicted_yield_ratio": 0.893, "total_rainfall_mm": 997.8, "rainfall_anomaly_pct": 3.94, "max_monthly_rain_mm": 244.0, "dry_spell_days": 15, "drought_risk_score": 0.0, "drought_tier": "Low", "flood_risk_score": 24.7, "flood_tier": "Low", "soil_type": "Alluvial", "soil_health_index": 72.0, "soil_ph": 7.5, "organic_carbon_pct": 0.55, "nitrogen_kg_ha": 245.0, "mean_soil_moisture_pct": 41.65, "advisory": "Maintain standard crop calendar with bi-weekly Sentinel-2 NDVI anomaly checks.", "monthly_ndvi": [0.32, 0.349, 0.351, 0.37, 0.485, 0.691, 0.751, 0.838, 0.651, 0.55, 0.381, 0.338], "monthly_rain": [24.4, 25.4, 30.2, 45.8, 96.8, 172.5, 123.4, 244.0, 119.0, 57.4, 37.7, 21.2]}, {"district": "Kolhapur", "state": "Maharashtra", "lat": 16.7, "lon": 74.24, "crop": "Sugarcane", "base_yield_t_ha": 86.0, "actual_yield_t_ha": 67.58, "predicted_yield_t_ha": 65.09, "predicted_yield_ratio": 0.7568, "total_rainfall_mm": 1996.1, "rainfall_anomaly_pct": 34.87, "max_monthly_rain_mm": 431.0, "dry_spell_days": 0, "drought_risk_score": 0.0, "drought_tier": "Low", "flood_risk_score": 75.2, "flood_tier": "Severe", "soil_type": "Lateritic Loam", "soil_health_index": 90.4, "soil_ph": 6.4, "organic_carbon_pct": 0.84, "nitrogen_kg_ha": 270.0, "mean_soil_moisture_pct": 52.57, "advisory": "Clear field drainage channels, delay basal fertilizer application, and schedule waterlogging-tolerant cultivars.", "monthly_ndvi": [0.367, 0.368, 0.305, 0.392, 0.565, 0.729, 0.807, 0.76, 0.759, 0.575, 0.442, 0.282], "monthly_rain": [43.6, 53.3, 57.1, 95.7, 161.9, 217.4, 386.3, 431.0, 269.1, 170.4, 60.7, 49.4]}, {"district": "East Godavari", "state": "Andhra Pradesh", "lat": 16.99, "lon": 81.78, "crop": "Rice", "base_yield_t_ha": 4.8, "actual_yield_t_ha": 3.4, "predicted_yield_t_ha": 3.1, "predicted_yield_ratio": 0.6461, "total_rainfall_mm": 1647.0, "rainfall_anomaly_pct": 39.58, "max_monthly_rain_mm": 398.7, "dry_spell_days": 0, "drought_risk_score": 0.0, "drought_tier": "Low", "flood_risk_score": 72.2, "flood_tier": "Severe", "soil_type": "Delta Alluvial", "soil_health_index": 91.9, "soil_ph": 6.9, "organic_carbon_pct": 0.79, "nitrogen_kg_ha": 275.0, "mean_soil_moisture_pct": 50.21, "advisory": "Clear field drainage channels, delay basal fertilizer application, and schedule waterlogging-tolerant cultivars.", "monthly_ndvi": [0.404, 0.292, 0.326, 0.347, 0.552, 0.703, 0.761, 0.703, 0.745, 0.577, 0.367, 0.349], "monthly_rain": [31.7, 27.9, 52.5, 60.4, 126.9, 141.7, 351.0, 398.7, 212.1, 152.2, 53.7, 38.2]}, {"district": "Belagavi", "state": "Karnataka", "lat": 15.85, "lon": 74.49, "crop": "Sugarcane", "base_yield_t_ha": 79.0, "actual_yield_t_ha": 58.61, "predicted_yield_t_ha": 60.01, "predicted_yield_ratio": 0.7596, "total_rainfall_mm": 1785.7, "rainfall_anomaly_pct": 35.28, "max_monthly_rain_mm": 488.0, "dry_spell_days": 11, "drought_risk_score": 0.0, "drought_tier": "Low", "flood_risk_score": 74.4, "flood_tier": "Severe", "soil_type": "Black Clay", "soil_health_index": 86.9, "soil_ph": 7.0, "organic_carbon_pct": 0.73, "nitrogen_kg_ha": 260.0, "mean_soil_moisture_pct": 47.9, "advisory": "Clear field drainage channels, delay basal fertilizer application, and schedule waterlogging-tolerant cultivars.", "monthly_ndvi": [0.34, 0.383, 0.443, 0.38, 0.518, 0.778, 0.755, 0.745, 0.726, 0.56, 0.379, 0.363], "monthly_rain": [33.2, 22.9, 67.5, 69.4, 72.6, 317.8, 313.0, 488.0, 188.3, 130.4, 51.0, 31.4]}, {"district": "Bhopal", "state": "Madhya Pradesh", "lat": 23.26, "lon": 77.41, "crop": "Wheat", "base_yield_t_ha": 3.7, "actual_yield_t_ha": 2.39, "predicted_yield_t_ha": 2.52, "predicted_yield_ratio": 0.6811, "total_rainfall_mm": 1540.4, "rainfall_anomaly_pct": 41.32, "max_monthly_rain_mm": 399.0, "dry_spell_days": 6, "drought_risk_score": 0.0, "drought_tier": "Low", "flood_risk_score": 69.6, "flood_tier": "Severe", "soil_type": "Black Loam", "soil_health_index": 73.5, "soil_ph": 7.3, "organic_carbon_pct": 0.58, "nitrogen_kg_ha": 220.0, "mean_soil_moisture_pct": 46.83, "advisory": "Clear field drainage channels, delay basal fertilizer application, and schedule waterlogging-tolerant cultivars.", "monthly_ndvi": [0.405, 0.413, 0.296, 0.345, 0.477, 0.676, 0.836, 0.817, 0.738, 0.535, 0.361, 0.37], "monthly_rain": [24.9, 26.2, 42.8, 53.7, 93.5, 201.9, 399.0, 316.5, 195.1, 108.1, 43.3, 35.3]}, {"district": "Kamrup", "state": "Assam", "lat": 26.14, "lon": 91.74, "crop": "Rice", "base_yield_t_ha": 2.9, "actual_yield_t_ha": 1.7, "predicted_yield_t_ha": 2.21, "predicted_yield_ratio": 0.7623, "total_rainfall_mm": 2629.5, "rainfall_anomaly_pct": 47.72, "max_monthly_rain_mm": 632.2, "dry_spell_days": 0, "drought_risk_score": 0.0, "drought_tier": "Low", "flood_risk_score": 90.5, "flood_tier": "Severe", "soil_type": "Acidic Alluvial", "soil_health_index": 83.2, "soil_ph": 5.6, "organic_carbon_pct": 0.92, "nitrogen_kg_ha": 260.0, "mean_soil_moisture_pct": 56.16, "advisory": "Clear field drainage channels, delay basal fertilizer application, and schedule waterlogging-tolerant cultivars.", "monthly_ndvi": [0.334, 0.339, 0.426, 0.383, 0.654, 0.703, 0.747, 0.793, 0.713, 0.627, 0.34, 0.439], "monthly_rain": [50.4, 45.2, 82.3, 100.2, 219.4, 328.6, 632.2, 401.0, 396.2, 234.8, 73.0, 66.1]}];
+const STATS = {"n_districts": 24, "high_drought_count": 1, "high_flood_count": 7, "avg_yield_ratio": 0.735, "gbrt_r2": 0.7073, "gbrt_rmse": 0.0791};
+let mode = 'drought';
+let selectedDistrict = DISTRICTS[0].district;
+
+// Linear lat/lon projection into SVG viewBox (560x620)
+function proj(lat, lon) {
+  const x = 62 + ((lon - 68) / (96 - 68)) * 455;
+  const y = 578 - ((lat - 7.5) / (35.5 - 7.5)) * 525;
+  return [x, y];
+}
+
+function colorFor(d) {
+  if (mode === 'drought') {
+    const s = d.drought_risk_score;
+    return s >= 68 ? '#ef4444' : s >= 48 ? '#f97316' : s >= 28 ? '#f59e0b' : '#22c55e';
+  }
+  if (mode === 'flood') {
+    const s = d.flood_risk_score;
+    return s >= 68 ? '#ef4444' : s >= 48 ? '#38bdf8' : s >= 28 ? '#60a5fa' : '#22c55e';
+  }
+  const ratio = d.predicted_yield_ratio;
+  return ratio >= 1.03 ? '#22c55e' : ratio >= 0.94 ? '#f59e0b' : '#ef4444';
+}
+
+function init() {
+  document.getElementById('model-badge').textContent =
+    `GBRT Yield Model · 2025 Test R² = ${STATS.gbrt_r2} · RMSE = ${STATS.gbrt_rmse}`;
+
+  document.getElementById('kpis').innerHTML = [
+    ['Districts Tracked', STATS.n_districts],
+    ['High/Severe Drought', STATS.high_drought_count],
+    ['High/Severe Flood', STATS.high_flood_count],
+    ['Avg Yield Ratio (2025)', STATS.avg_yield_ratio.toFixed(2) + '×'],
+  ].map(([k,v]) => `<div class="kpi"><div class="lbl">${k}</div><div class="val">${v}</div></div>`).join('');
+
+  const states = [...new Set(DISTRICTS.map(d => d.state))].sort();
+  const sel = document.getElementById('state-filter');
+  states.forEach(s => {
+    const o = document.createElement('option');
+    o.value = s; o.textContent = s; sel.appendChild(o);
+  });
+
+  renderMap();
+  selectDistrict(selectedDistrict);
+}
+
+function setMode(m, btn) {
+  mode = m;
+  document.querySelectorAll('button.tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('map-heading').textContent =
+    m === 'drought' ? '2025 District Drought Risk Map' :
+    m === 'flood' ? '2025 District Flood Risk Map' : '2025 Predicted Yield Anomaly Map';
+  renderMap();
+}
+
+function renderMap() {
+  const stateFilter = document.getElementById('state-filter').value;
+  const g = document.getElementById('district-markers');
+  g.innerHTML = '';
+
+  const filtered = stateFilter === 'ALL' ? DISTRICTS : DISTRICTS.filter(d => d.state === stateFilter);
+  filtered.forEach(d => {
+    const [x, y] = proj(d.lat, d.lon);
+    const isSel = d.district === selectedDistrict;
+    const c = colorFor(d);
+    const r = isSel ? 12 : 8.5;
+
+    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circle.setAttribute('cx', x.toFixed(1));
+    circle.setAttribute('cy', y.toFixed(1));
+    circle.setAttribute('r', r);
+    circle.setAttribute('fill', c);
+    circle.setAttribute('stroke', isSel ? '#ffffff' : '#0b1220');
+    circle.setAttribute('stroke-width', isSel ? '2.5' : '1.5');
+    circle.setAttribute('class', 'marker');
+    circle.onclick = () => selectDistrict(d.district);
+    g.appendChild(circle);
+
+    const lbl = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    lbl.setAttribute('x', (x + 11).toFixed(1));
+    lbl.setAttribute('y', (y + 3).toFixed(1));
+    lbl.setAttribute('fill', isSel ? '#ffffff' : '#b8c7e0');
+    lbl.setAttribute('font-size', isSel ? '11.5' : '9.5');
+    lbl.setAttribute('font-weight', isSel ? '700' : '500');
+    lbl.textContent = d.district;
+    g.appendChild(lbl);
+  });
+
+  const leg = document.getElementById('legend');
+  if (mode === 'yield') {
+    leg.innerHTML = `<span><span class="dot" style="background:#22c55e"></span>Above Normal (≥1.03×)</span>
+      <span><span class="dot" style="background:#f59e0b"></span>Near Normal (0.94–1.03×)</span>
+      <span><span class="dot" style="background:#ef4444"></span>Below Normal (&lt;0.94×)</span>`;
+  } else if (mode === 'flood') {
+    leg.innerHTML = `<span><span class="dot" style="background:#22c55e"></span>Low (&lt;28)</span>
+      <span><span class="dot" style="background:#60a5fa"></span>Moderate (28–47)</span>
+      <span><span class="dot" style="background:#38bdf8"></span>High (48–67)</span>
+      <span><span class="dot" style="background:#ef4444"></span>Severe (≥68)</span>`;
+  } else {
+    leg.innerHTML = `<span><span class="dot" style="background:#22c55e"></span>Low (&lt;28)</span>
+      <span><span class="dot" style="background:#f59e0b"></span>Moderate (28–47)</span>
+      <span><span class="dot" style="background:#f97316"></span>High (48–67)</span>
+      <span><span class="dot" style="background:#ef4444"></span>Severe (≥68)</span>`;
+  }
+}
+
+function selectDistrict(name) {
+  selectedDistrict = name;
+  const d = DISTRICTS.find(x => x.district === name);
+  if (!d) return;
+  document.getElementById('d-name').textContent = `${d.district}, ${d.state}`;
+  document.getElementById('d-meta').textContent = `Primary Crop: ${d.crop} · Coords: ${d.lat.toFixed(2)}°N, ${d.lon.toFixed(2)}°E`;
+
+  const topTier = d.drought_risk_score >= d.flood_risk_score ? d.drought_tier : d.flood_tier;
+  const badge = document.getElementById('d-badge');
+  badge.textContent = (d.drought_risk_score >= d.flood_risk_score ? 'Drought: ' : 'Flood: ') + topTier;
+  badge.className = `pill pill-${topTier}`;
+
+  document.getElementById('d-metrics').innerHTML = `
+    <div class="mini"><div class="k">Predicted 2025 Yield</div><div class="v" style="color:#2dd4bf">${d.predicted_yield_t_ha} t/ha</div><div class="k">Actual: ${d.actual_yield_t_ha} · Base: ${d.base_yield_t_ha}</div></div>
+    <div class="mini"><div class="k">Rainfall Anomaly</div><div class="v" style="color:${d.rainfall_anomaly_pct < 0 ? '#fb923c' : '#38bdf8'}">${d.rainfall_anomaly_pct > 0 ? '+' : ''}${d.rainfall_anomaly_pct}%</div><div class="k">Total: ${d.total_rainfall_mm} mm</div></div>
+    <div class="mini"><div class="k">Drought Risk Score</div><div class="v" style="color:#f59e0b">${d.drought_risk_score} / 100</div><div class="k">Dry spells: ${d.dry_spell_days} days</div></div>
+    <div class="mini"><div class="k">Flood Risk Score</div><div class="v" style="color:#38bdf8">${d.flood_risk_score} / 100</div><div class="k">Peak month: ${d.max_monthly_rain_mm} mm</div></div>
+  `;
+
+  document.getElementById('d-soil').innerHTML = `
+    <div class="soil-row"><span>Soil Type</span><strong>${d.soil_type}</strong></div>
+    <div class="soil-row"><span>Soil Health Index</span><strong>${d.soil_health_index} / 100</strong></div>
+    <div class="soil-row"><span>pH / Organic Carbon</span><strong>${d.soil_ph} · ${d.organic_carbon_pct}%</strong></div>
+    <div class="soil-row"><span>Nitrogen / Mean Moisture</span><strong>${d.nitrogen_kg_ha} kg/ha · ${d.mean_soil_moisture_pct}%</strong></div>
+  `;
+  document.getElementById('d-advisory').innerHTML = `<strong>Agronomy Advisory:</strong> ${d.advisory}`;
+
+  // Draw monthly NDVI + Rainfall SVG chart
+  const svg = document.getElementById('ts-chart');
+  const maxRain = Math.max(100, ...d.monthly_rain);
+  const bars = d.monthly_rain.map((r, i) => {
+    const bx = 28 + i * 35;
+    const bh = (r / maxRain) * 105;
+    return `<rect x="${bx}" y="${140 - bh}" width="18" height="${bh}" fill="#1e3a5f" rx="2" />`;
+  }).join('');
+  const pts = d.monthly_ndvi.map((v, i) => `${37 + i * 35},${140 - v * 125}`).join(' ');
+  const months = ['J','F','M','A','M','J','J','A','S','O','N','D'];
+  const xlbls = months.map((m,i) => `<text x="${37 + i*35}" y="158" fill="#95a6c7" font-size="10" text-anchor="middle">${m}</text>`).join('');
+  svg.innerHTML = `${bars}
+    <polyline fill="none" stroke="#2dd4bf" stroke-width="2.4" points="${pts}" />
+    ${d.monthly_ndvi.map((v,i) => `<circle cx="${37+i*35}" cy="${140-v*125}" r="3" fill="#2dd4bf" />`).join('')}
+    ${xlbls}
+    <text x="12" y="16" fill="#2dd4bf" font-size="10">● NDVI</text>
+    <text x="64" y="16" fill="#60a5fa" font-size="10">■ Rainfall (mm)</text>`;
+  renderMap();
+}
+
+init();
+</script>
+</body>
+</html>
